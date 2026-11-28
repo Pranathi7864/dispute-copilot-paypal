@@ -10,6 +10,8 @@ async function execute(id, p) {
 
   if (recommendation === "FIGHT") {
     if (!r?.tracking_number || !CARRIER.test(r.carrier || "")) throw httpError("Seller record incomplete", 409);
+
+    // Main action: the evidence. If this fails, the approval fails.
     if (!p.done.evidence) {
       await paypal.provideEvidence(id, [{
         evidence_type: "PROOF_OF_FULFILLMENT",
@@ -18,9 +20,16 @@ async function execute(id, p) {
       }]);
       p.done.evidence = true;
     }
+
+    // Optional extra: the message. The evidence is already submitted, so a failure here is not an error.
     if (message_to_buyer && !p.done.message) {
-      await paypal.sendMessage(id, message_to_buyer);
-      p.done.message = true;
+      try {
+        await paypal.sendMessage(id, message_to_buyer);
+        p.done.message = true;
+      } catch (e) {
+        p.done.messageSkipped = true;
+        console.error("send-message skipped:", e.detail || e.message);
+      }
     }
     return;
   }

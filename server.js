@@ -12,15 +12,27 @@ const { proposalHash, unverifiedNumbers, autoEligible } = require("./guardrails"
 const app = express();
 app.disable("x-powered-by");
 if (cfg.PROD) app.set("trust proxy", 1);
-app.use(helmet({
+const baseCsp = { useDefaults: true, directives: { "upgrade-insecure-requests": cfg.PROD ? [] : null } };
+const helmetMain = helmet({ contentSecurityPolicy: baseCsp });
+// Only the store page may load PayPal's button; the dashboard keeps the strict policy
+const helmetStore = helmet({
   contentSecurityPolicy: {
     useDefaults: true,
-    directives: { "upgrade-insecure-requests": cfg.PROD ? [] : null },
+    directives: {
+      "upgrade-insecure-requests": cfg.PROD ? [] : null,
+      "script-src": ["'self'", "https://*.paypal.com", "https://*.paypalobjects.com"],
+      "frame-src": ["'self'", "https://*.paypal.com"],
+      "connect-src": ["'self'", "https://*.paypal.com", "https://*.paypalobjects.com"],
+      "img-src": ["'self'", "data:", "https://*.paypal.com", "https://*.paypalobjects.com"],
+    },
   },
-}));
+  crossOriginOpenerPolicy: { policy: "same-origin-allow-popups" }, // lets PayPal's popup talk back
+});
+app.use((req, res, next) => (req.path === "/store.html" ? helmetStore : helmetMain)(req, res, next));
 app.use(express.json({ limit: "10kb" }));
 app.use(auth.sessionMiddleware);
 app.use("/api", rateLimit({ windowMs: 60_000, max: 60, standardHeaders: true, legacyHeaders: false }));
+app.use("/api/store", require("./storefront"));
 app.use(express.static("public"));
 
 const analyzeLimiter = rateLimit({ windowMs: 60_000, max: 10, standardHeaders: true, legacyHeaders: false });
@@ -57,7 +69,9 @@ async function submitToPayPal(id, p, mode) {
   p.status = "SUBMITTING"; // blocks double submission
   try {
     await actions.execute(id, p);
-    p.status = "DONE";
+        if (p.done?.messageSkipped) {
+      p.autoNote = "Evidence submitted to PayPal. The optional message to the buyer could not be sent in the dispute's new state.";
+    }
     audit(mode === "auto" ? "auto_submitted" : "approved_and_submitted", { id, rec: p.proposal.recommendation });
   } catch (e) {
     p.status = "PENDING_APPROVAL";

@@ -149,13 +149,18 @@
 
     show($("proposalCard"), true);
     const badge = $("routeBadge");
-    badge.textContent = ready ? "Ready for approval" : "Needs your attention";
-    badge.className = "pill " + (ready ? "ok" : "warn");
+    const waitingOther = (p.flags || []).includes("NOT_AWAITING_SELLER_RESPONSE");
+    badge.textContent = waitingOther ? "No action needed" : ready ? "Ready for approval" : "Needs your attention";
+    badge.className = "pill " + (waitingOther ? "" : ready ? "ok" : "warn");
     $("confText").textContent = `AI confidence: ${p.confidence}`;
     $("recText").textContent =
       p.recommendation === "FIGHT" ? "Recommendation: contest the dispute with evidence"
       : p.recommendation === "REFUND" ? "Recommendation: refund the buyer (accept the claim)"
       : "Recommendation: this needs your own decision";
+    if (waitingOther) {
+      $("recText").textContent = "No action needed: your response was already sent, and the case is waiting on the buyer or PayPal.";
+    }
+
     $("reasoning").textContent = p.reasoning || "-";
 
     const flags = $("flags");
@@ -173,7 +178,9 @@
     $("note").disabled = !(pending && fight);
     $("buyerMsg").disabled = !(pending && fight);
 
-    $("statusText").textContent =(STATUS[current.status] || current.status) + (current.auto_note ? " - " + current.auto_note : "");
+    $("statusText").textContent = waitingOther
+      ? "Nothing to approve for this dispute right now."
+      : (STATUS[current.status] || current.status) + (current.auto_note ? " - " + current.auto_note : "");
     $("traceText").textContent =
       `Agent steps: ${(current.trace || []).join(" > ")}. Expires: ${when(current.expires_at)}`;
 

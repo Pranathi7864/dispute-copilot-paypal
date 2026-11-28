@@ -1,0 +1,4 @@
+#products { display: grid; gap: 8px; margin: 12px 0; }
+.product { display: flex; justify-content: space-between; width: 100%; background: #f7f9fc; color: inherit; border: 2px solid #dde3ee; }
+.product.active { border-color: #0b5fff; background: #eaf1ff; }
+.pay { max-width: 360px; margin-top: 12px; }

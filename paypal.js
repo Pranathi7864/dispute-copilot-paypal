@@ -1,4 +1,5 @@
 const fs = require("fs");
+const crypto = require("crypto");
 const path = require("path");
 const cfg = require("./config");
 const { isValidDisputeId, httpError, redact } = require("./security");
@@ -49,9 +50,9 @@ async function ppGet(pathname, retries = 2) {
 }
 
 // POST with NO automatic retries (a retry could duplicate a money action)
-async function ppPost(pathname, { json, form }) {
+async function ppPost(pathname, { json, form, headers: extra = {} }) {
   const token = await getToken();
-  const headers = { Authorization: `Bearer ${token}` };
+  const headers = { Authorization: `Bearer ${token}`, ...extra };
   let body;
   if (form) body = form;
   else { headers["Content-Type"] = "application/json"; body = JSON.stringify(json); }
@@ -111,4 +112,30 @@ async function acceptClaim(id, { note, reason }) {
   });
 }
 
-module.exports = { listDisputes, getDispute, provideEvidence, sendMessage, acceptClaim };
+// ---- checkout (sandbox store) ----
+const ORDER_ID = /^[A-Z0-9]{10,30}$/;
+
+async function createOrder(product) {
+  return ppPost("/v2/checkout/orders", {
+    json: {
+      intent: "CAPTURE",
+      purchase_units: [{
+        reference_id: product.id,
+        description: product.name,
+        amount: { currency_code: product.currency, value: product.price },
+      }],
+    },
+    headers: { "PayPal-Request-Id": crypto.randomUUID() },
+  });
+}
+
+async function captureOrder(orderId) {
+  if (!ORDER_ID.test(String(orderId))) throw httpError("Invalid request", 400);
+  return ppPost(`/v2/checkout/orders/${encodeURIComponent(orderId)}/capture`, {
+    json: {},
+    headers: { "PayPal-Request-Id": `capture-${orderId}` }, // stable key: a retry returns the same result
+  });
+}
+
+
+module.exports = { listDisputes, getDispute, provideEvidence, sendMessage, acceptClaim, createOrder, captureOrder };
